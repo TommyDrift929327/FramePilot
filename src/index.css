@@ -1,6 +1,34 @@
 @import "tailwindcss";
 
-html, body, #root {
-  height: 100%;
-  margin: 0;
+@theme {
+  --color-night: #151822;
+  --color-panel: #1d2130;
+  --color-raised: #262b3d;
+  --color-line: #30364b;
+  --color-ink: #e9ecf5;
+  --color-muted: #949cb5;
+  --color-real: #7ea6ff;
+  --color-gen: #ffb454;
+  --color-bad: #ff7a85;
+  --color-good: #6fd6a8;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Bahnschrift", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+}
+
+html, body, #root { height: 100%; margin: 0; }
+
+body {
+  background: var(--color-night);
+  color: var(--color-ink);
+  color-scheme: dark;
+  user-select: none;
+}
+
+button, select { cursor: pointer; }
+button:disabled, select:disabled { cursor: default; }
+:focus-visible { outline: 2px solid var(--color-real); outline-offset: 2px; }
+.selectable { user-select: text; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
 }
