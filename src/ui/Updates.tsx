@@ -65,26 +65,41 @@ export function Updates({ state, onState }: { state: UpdateState | null; onState
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-auto px-8 py-6">
         <div className="mx-auto max-w-3xl space-y-4">
-          <header>
+          <header className="rounded-xl border border-line bg-panel/60 p-5">
             <h2 className="font-display text-3xl">
-              {release ? release.name : state?.status === 'error' ? 'Vérification impossible' : state ? 'FramePilot est à jour' : 'Vérification…'}
+              {release
+                ? release.name
+                : state?.status === 'error'
+                  ? 'Vérification impossible'
+                  : state
+                    ? 'FramePilot est à jour'
+                    : 'Vérification…'}
             </h2>
             <p className="mt-1 text-xs text-muted">
-              Version installée {state?.current_version ?? '…'}. Dernière vérification : {formatDate(state?.checked_at)}.
+              Version installée {state?.current_version ?? '…'}. Dernière vérification :{' '}
+              {formatDate(state?.checked_at)}.
             </p>
           </header>
-          {state?.message && <Notice tone={state.status === 'error' ? 'bad' : 'warn'}>{state.message}</Notice>}
+          {state?.message && (
+            <Notice tone={state.status === 'error' ? 'bad' : 'warn'}>{state.message}</Notice>
+          )}
           {release && (
-            <>
-              <p className="text-sm text-gen">
-                Version {release.version}{release.published_at && `, publiée le ${formatDate(release.published_at)}`}
+            <section className="rounded-xl border border-gen/40 bg-panel/60 p-5">
+              <p className="mb-2 text-sm text-gen">
+                Version {release.version}
+                {release.published_at && `, publiée le ${formatDate(release.published_at)}`}
               </p>
-              <pre className="selectable whitespace-pre-wrap rounded-lg bg-panel p-5 font-sans text-sm leading-relaxed">
+              <pre className="selectable m-0 whitespace-pre-wrap font-sans text-sm leading-relaxed">
                 {release.body || 'Cette version n’a pas de description.'}
               </pre>
-            </>
+            </section>
           )}
-          {message && (message.error ? <Notice tone="bad">{message.text}</Notice> : <p className="text-sm text-good">{message.text}</p>)}
+          {message &&
+            (message.error ? (
+              <Notice tone="bad">{message.text}</Notice>
+            ) : (
+              <p className="text-sm text-good">{message.text}</p>
+            ))}
         </div>
       </div>
       <footer className="flex items-center gap-3 border-t border-line bg-panel px-8 py-3">
@@ -92,16 +107,27 @@ export function Updates({ state, onState }: { state: UpdateState | null; onState
           {installing && (
             <>
               <p className="mb-1 text-xs text-muted">
-                {verifying ? 'Vérification de la signature…' : percent === null ? 'Téléchargement…' : `Téléchargement : ${percent} %`}
+                {verifying
+                  ? 'Vérification de la signature…'
+                  : percent === null
+                    ? 'Téléchargement…'
+                    : `Téléchargement : ${percent} %`}
               </p>
               <div className="h-1.5 max-w-sm rounded bg-raised">
-                <div className="h-full rounded bg-real" style={{ width: `${verifying ? 100 : percent ?? 0}%` }} />
+                <div
+                  className="h-full rounded bg-real shadow-[0_0_10px_rgb(118_185_0/0.5)]"
+                  style={{ width: `${verifying ? 100 : percent ?? 0}%` }}
+                />
               </div>
             </>
           )}
         </div>
-        <Button disabled={checking || installing} onClick={() => void check()}>{checking ? 'Vérification…' : 'Vérifier'}</Button>
-        <Button variant="primary" disabled={!release || installing} onClick={() => void install()}>Installer</Button>
+        <Button disabled={checking || installing} onClick={() => void check()}>
+          {checking ? 'Vérification…' : 'Vérifier'}
+        </Button>
+        <Button variant="primary" disabled={!release || installing} onClick={() => void install()}>
+          Installer
+        </Button>
       </footer>
     </div>
   );

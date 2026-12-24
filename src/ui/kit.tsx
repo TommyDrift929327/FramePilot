@@ -1,8 +1,10 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
 const VARIANTS = {
-  primary: 'bg-real text-night font-semibold hover:brightness-110',
-  secondary: 'bg-raised text-ink hover:brightness-125',
+  primary:
+    'bg-real text-night font-semibold shadow-[0_0_18px_rgb(118_185_0/0.35)] hover:brightness-110',
+  secondary:
+    'border border-line bg-raised text-ink hover:border-real/60 hover:text-real',
   ghost: 'text-muted hover:text-ink hover:bg-raised',
 } as const;
 
@@ -14,7 +16,7 @@ export function Button({
   return (
     <button
       type="button"
-      className={`rounded-md px-3.5 py-2 text-sm transition disabled:opacity-40 ${VARIANTS[variant]} ${className}`}
+      className={`rounded-lg px-3.5 py-2 text-sm transition disabled:opacity-40 ${VARIANTS[variant]} ${className}`}
       {...props}
     />
   );
@@ -22,7 +24,11 @@ export function Button({
 
 export function Notice({ tone, children }: { tone: 'warn' | 'bad'; children: ReactNode }) {
   const color = tone === 'bad' ? 'border-bad text-bad' : 'border-gen text-gen';
-  return <p className={`selectable border-l-2 py-1 pl-3 text-sm ${color}`}>{children}</p>;
+  return (
+    <p className={`selectable rounded-lg border border-l-4 bg-panel/70 py-2 pl-3 text-sm ${color}`}>
+      {children}
+    </p>
+  );
 }
 
 export function formatDate(iso: string | null | undefined): string {

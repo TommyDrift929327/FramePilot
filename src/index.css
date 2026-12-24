@@ -1,15 +1,15 @@
 @import "tailwindcss";
 
 @theme {
-  --color-night: #151822;
-  --color-panel: #1d2130;
-  --color-raised: #262b3d;
-  --color-line: #30364b;
-  --color-ink: #e9ecf5;
-  --color-muted: #949cb5;
-  --color-real: #7ea6ff;
+  --color-night: #0a0e0c;
+  --color-panel: #111714;
+  --color-raised: #18211d;
+  --color-line: #23302a;
+  --color-ink: #e8f1ec;
+  --color-muted: #8ba398;
+  --color-real: #76b900;
   --color-gen: #ffb454;
-  --color-bad: #ff7a85;
+  --color-bad: #ff6b7a;
   --color-good: #6fd6a8;
   --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-display: "Bahnschrift", "Segoe UI Variable Display", "Segoe UI", sans-serif;
@@ -18,7 +18,10 @@
 html, body, #root { height: 100%; margin: 0; }
 
 body {
-  background: var(--color-night);
+  background:
+    radial-gradient(900px 500px at 85% -10%, rgb(118 185 0 / 0.08), transparent 60%),
+    radial-gradient(700px 400px at -10% 110%, rgb(118 185 0 / 0.05), transparent 60%),
+    var(--color-night);
   color: var(--color-ink);
   color-scheme: dark;
   user-select: none;
@@ -28,6 +31,11 @@ button, select { cursor: pointer; }
 button:disabled, select:disabled { cursor: default; }
 :focus-visible { outline: 2px solid var(--color-real); outline-offset: 2px; }
 .selectable { user-select: text; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--color-line); border-radius: 5px; }
+::-webkit-scrollbar-thumb:hover { background: var(--color-muted); }
+::-webkit-scrollbar-track { background: transparent; }
 
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }

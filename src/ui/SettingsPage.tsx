@@ -38,14 +38,19 @@ export function SettingsPage() {
 
   return (
     <div className="min-h-0 flex-1 overflow-auto px-8 py-6">
-      <div className="mx-auto max-w-3xl space-y-8">
+      <div className="mx-auto max-w-3xl space-y-6">
         <h2 className="font-display text-3xl">Paramètres</h2>
         {error && <Notice tone="bad">{error}</Notice>}
 
         {settings && (
-          <section className="space-y-3 text-sm">
+          <section className="space-y-3 rounded-xl border border-line bg-panel/60 p-5 text-sm">
             <label className="flex items-center gap-3">
-              <input type="checkbox" className="size-4 accent-real" checked={settings.autostart} onChange={(e) => save({ autostart: e.target.checked })} />
+              <input
+                type="checkbox"
+                className="size-4 accent-real"
+                checked={settings.autostart}
+                onChange={(e) => save({ autostart: e.target.checked })}
+              />
               Lancer FramePilot au démarrage de Windows
             </label>
             <p className="text-xs text-muted">
@@ -55,38 +60,55 @@ export function SettingsPage() {
           </section>
         )}
 
-        <section className="text-sm">
+        <section className="rounded-xl border border-line bg-panel/60 p-5 text-sm">
           <div className="mb-2 flex items-center justify-between">
             <h3 className="font-display text-lg">Prompt OpenCode de Tim</h3>
-            <Button onClick={() => void copyPrompt()}>{copiedPrompt ? 'Prompt copié' : 'Coller le prompt'}</Button>
+            <Button onClick={() => void copyPrompt()}>
+              {copiedPrompt ? 'Prompt copié' : 'Coller le prompt'}
+            </Button>
           </div>
-          <p className="mb-4 text-xs text-muted">
-            Copie le prompt exact à donner à l’OpenCode de Tim. Il remplit les dossiers persistants <span className="selectable">dll/</span> et <span className="selectable">engines/</span> depuis les sources officielles, sans modifier le code ni les fichiers personnels.
+          <p className="mb-0 text-xs text-muted">
+            Copie le prompt exact à donner à l’OpenCode de Tim. Il remplit les dossiers
+            persistants <span className="selectable">dll/</span> et{' '}
+            <span className="selectable">engines/</span> depuis les sources officielles, sans
+            modifier le code ni les fichiers personnels.
           </p>
         </section>
 
-        <section className="text-sm">
+        <section className="rounded-xl border border-line bg-panel/60 p-5 text-sm">
           <div className="mb-2 flex items-center justify-between">
             <h3 className="font-display text-lg">Moteurs et DLL</h3>
             <Button onClick={() => void scan()}>Actualiser</Button>
           </div>
-          {paths && <p className="selectable mb-3 break-all text-xs text-muted">Dossier : {paths.root}</p>}
-          {inventory?.errors.map((e) => <Notice key={e} tone="bad">{e}</Notice>)}
+          {paths && (
+            <p className="selectable mb-3 break-all text-xs text-muted">Dossier : {paths.root}</p>
+          )}
+          {inventory?.errors.map((e) => (
+            <Notice key={e} tone="bad">
+              {e}
+            </Notice>
+          ))}
           {inventory && !inventory.engines.length && (
-            <Notice tone="warn">Aucun moteur installé. Place OptiScaler ou DLSS Enabler dans le dossier engines.</Notice>
+            <Notice tone="warn">
+              Aucun moteur installé. Place OptiScaler ou DLSS Enabler dans le dossier engines.
+            </Notice>
           )}
           <ul className="selectable divide-y divide-line">
             {inventory?.engines.map((engine) => (
               <li key={engine.name} className="flex justify-between gap-4 py-2">
                 <span>{engine.name}</span>
-                <span className="text-muted">{engine.files.length} fichier{engine.files.length > 1 ? 's' : ''}</span>
+                <span className="text-muted">
+                  {engine.files.length} fichier{engine.files.length > 1 ? 's' : ''}
+                </span>
               </li>
             ))}
             {Object.entries(inventory?.dlls ?? {}).map(([category, files]) => (
               <li key={category} className="flex justify-between gap-4 py-2">
                 <span>dll/{category}</span>
                 <span className={`truncate ${files.length ? 'text-muted' : 'text-gen'}`}>
-                  {files.length ? files.map((f) => f.split('/').pop()).join(', ') : 'vide'}
+                  {files.length
+                    ? files.map((f) => f.split('/').pop()).join(', ')
+                    : 'vide'}
                 </span>
               </li>
             ))}

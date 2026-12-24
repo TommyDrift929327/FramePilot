@@ -36,9 +36,9 @@ function Choices({
   const shown = statuses?.[shownKey];
 
   return (
-    <section>
-      <h3 className="mb-2 font-display text-lg">{title}</h3>
-      <div className="flex gap-1 rounded-lg bg-panel p-1" role="group" aria-label={title}>
+    <section className="rounded-xl border border-line bg-panel/60 p-4">
+      <h3 className="mb-3 font-display text-lg">{title}</h3>
+      <div className="flex gap-1 rounded-lg bg-night p-1" role="group" aria-label={title}>
         {options.map((option) => {
           const available = statuses?.[option]?.available ?? false;
           const active = option === value;
@@ -57,7 +57,7 @@ function Choices({
               }}
               className={`flex-1 rounded-md py-2.5 font-display text-base transition ${
                 active
-                  ? 'bg-real text-night'
+                  ? 'bg-real text-night shadow-[0_0_16px_rgb(118_185_0/0.35)]'
                   : available
                     ? 'hover:bg-raised'
                     : 'text-muted/50 line-through decoration-muted/40'
@@ -72,7 +72,9 @@ function Choices({
         {shown && (
           <>
             <p>
-              {!shown.available && <strong className="text-ink">{label(shownKey)} indisponible. </strong>}
+              {!shown.available && (
+                <strong className="text-ink">{label(shownKey)} indisponible. </strong>
+              )}
               {shown.reason}
             </p>
             {shown.missing.length > 0 && <p>Il manque : {shown.missing.join(', ')}</p>}
@@ -152,21 +154,35 @@ export function GamePanel({ game, onGamesChanged, onNotify }: Props) {
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-auto px-8 py-6">
         <div className="mx-auto max-w-3xl space-y-6">
-          <header>
+          <header className="rounded-xl border border-line bg-panel/60 p-5">
             <h2 className="font-display text-3xl">{game.name}</h2>
             <p className="selectable mt-1 break-all text-xs text-muted">{game.path}</p>
-            <p className="mt-1 text-xs text-muted">
-              {game.source}. {game.api ?? 'API graphique inconnue'}.
-              {report && ` ${report.gpu.name}.`}
-            </p>
+            <div className="mt-3 flex flex-wrap gap-2 text-xs">
+              <span className="rounded-full border border-line bg-raised px-2.5 py-1 text-muted">
+                {game.source}
+              </span>
+              <span className="rounded-full border border-line bg-raised px-2.5 py-1 text-muted">
+                {game.api ?? 'API graphique inconnue'}
+              </span>
+              {report && (
+                <span className="rounded-full border border-real/40 bg-real/10 px-2.5 py-1 text-real">
+                  {report.gpu.name}
+                </span>
+              )}
+            </div>
           </header>
 
           {[...new Set([...game.issues, ...(report?.warnings ?? [])])].map((w) => (
-            <Notice key={w} tone={w.includes('nti-triche') ? 'bad' : 'warn'}>{w}</Notice>
+            <Notice key={w} tone={w.includes('nti-triche') ? 'bad' : 'warn'}>
+              {w}
+            </Notice>
           ))}
           {error && (
             <Notice tone="bad">
-              Analyse impossible : {error} <button type="button" className="underline" onClick={() => void analyse()}>Réessayer</button>
+              Analyse impossible : {error}{' '}
+              <button type="button" className="underline" onClick={() => void analyse()}>
+                Réessayer
+              </button>
             </Notice>
           )}
 
@@ -194,7 +210,9 @@ export function GamePanel({ game, onGamesChanged, onNotify }: Props) {
                 onPick={setFrameGen}
               />
               {upscaling === 'Disabled' && frameGen !== 'Off' && (
-                <Notice tone="warn">La Frame Generation demande un upscaling : choisis DLSS, FSR ou XeSS.</Notice>
+                <Notice tone="warn">
+                  La Frame Generation demande un upscaling : choisis DLSS, FSR ou XeSS.
+                </Notice>
               )}
             </>
           )}
@@ -202,7 +220,13 @@ export function GamePanel({ game, onGamesChanged, onNotify }: Props) {
       </div>
 
       <footer className="flex items-center gap-3 border-t border-line bg-panel px-8 py-3">
-        <p className="mr-auto min-w-0 truncate text-sm text-muted">
+        <p className="mr-auto flex min-w-0 items-center gap-2 truncate text-sm text-muted">
+          <span
+            className={`size-2 shrink-0 rounded-full ${
+              changed ? 'bg-gen' : game.applied ? 'bg-good' : 'bg-line'
+            }`}
+            aria-hidden="true"
+          />
           {changed
             ? `À appliquer : ${label(upscaling)}, frame gen ${label(frameGen).toLowerCase()}`
             : game.applied
@@ -210,12 +234,18 @@ export function GamePanel({ game, onGamesChanged, onNotify }: Props) {
               : 'Jeu non modifié'}
         </p>
         {game.source === 'Manual' && !game.applied && (
-          <Button variant="ghost" disabled={busy} onClick={() => void removeFolder()}>Retirer</Button>
+          <Button variant="ghost" disabled={busy} onClick={() => void removeFolder()}>
+            Retirer
+          </Button>
         )}
-        <Button disabled={busy || !game.applied} onClick={() => void restore()}>Restaurer l’original</Button>
+        <Button disabled={busy || !game.applied} onClick={() => void restore()}>
+          Restaurer l’original
+        </Button>
         <Button
           variant="primary"
-          disabled={busy || blocked || !report || !changed || (upscaling === 'Disabled' && frameGen !== 'Off')}
+          disabled={
+            busy || blocked || !report || !changed || (upscaling === 'Disabled' && frameGen !== 'Off')
+          }
           onClick={() => void apply()}
         >
           {busy ? 'En cours…' : 'Appliquer'}
