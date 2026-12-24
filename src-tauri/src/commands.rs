@@ -89,6 +89,34 @@ pub fn get_data_paths(app: AppHandle) -> AppResult<DataPaths> {
     Ok(state(&app)?.paths.clone())
 }
 
+/// Prompt copied to the clipboard so the user can paste it into Tim's OpenCode,
+/// which populates the persistent dll/ and engines/ folders from official sources.
+/// FramePilot itself never bundles or downloads any DLL or engine.
+#[tauri::command]
+pub fn get_opencode_prompt(app: AppHandle) -> AppResult<String> {
+    let root = state(&app)?.paths.root.clone();
+    Ok(format!(
+        "Prépare les fichiers d'exécution de FramePilot sur ce PC. FramePilot ne fournit lui-même aucun DLL ni moteur : ils vivent dans son dossier de données, que tu dois remplir une seule fois.\n\
+         \n\
+         Dossier de données : {root}\n\
+         Structure attendue :\n\
+         - dll\\DLSS\\ : nvngx_dlss.dll (bibliothèque DLSS officielle)\n\
+         - dll\\FSR\\ : amd_fidelityfx_dx12.dll, amd_fidelityfx_vk.dll, amd_fidelityfx_loader_dx12.dll, amd_fidelityfx_scaler.dll\n\
+         - dll\\XeSS\\ : libxess.dll, libxess_dx11.dll\n\
+         - dll\\FrameGeneration\\ : nvngx_dlssg.dll, dlss-enabler-headless.dll, libxess_fg.dll, libxell.dll, amd_fidelityfx_framegeneration_dx12.dll, dlssg_to_fsr3_amd_is_better.dll\n\
+         - engines\\OptiScaler\\ : OptiScaler.dll accompagné de son OptiScaler.ini officiel\n\
+         - engines\\DLSS-Enabler\\ : dlss-enabler.asi (ou dlss-enabler.dll ou nvngx-wrapper.dll) accompagné de son nvngx.ini officiel\n\
+         - engines\\autres\\ : composants annexes éventuels\n\
+         \n\
+         Règles :\n\
+         1. Télécharge chaque fichier depuis la source officielle du projet correspondant (dépôt GitHub officiel d'OptiScaler, etc.). Ne fabrique, ne modifie et ne compile aucun fichier toi-même.\n\
+         2. Place chaque fichier exactement dans le dossier indiqué, en conservant son nom d'origine.\n\
+         3. Ne supprime et ne vide jamais dll\\, engines\\ ni config\\ : ces dossiers sont persistants et contiennent la configuration personnelle.\n\
+         4. À la fin, vérifie que chaque fichier demandé est bien présent à l'emplacement exact et liste ce qui manque éventuellement.",
+        root = root
+    ))
+}
+
 #[tauri::command]
 pub fn get_applied_settings(
     app: AppHandle,

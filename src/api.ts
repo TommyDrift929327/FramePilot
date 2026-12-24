@@ -30,6 +30,7 @@ export const COMMANDS = {
   getSettings: 'get_settings',
   updateSettings: 'update_settings',
   getDataPaths: 'get_data_paths',
+  getOpencodePrompt: 'get_opencode_prompt',
   getAppliedSettings: 'get_applied_settings',
   applyGameSettings: 'apply_game_settings',
   restoreGameFiles: 'restore_game_files',
@@ -55,6 +56,7 @@ export interface CommandArgs {
   get_settings: Record<string, never>;
   update_settings: { settings: Settings };
   get_data_paths: Record<string, never>;
+  get_opencode_prompt: Record<string, never>;
   get_applied_settings: { gameId: string };
   apply_game_settings: { gameId: string; upscaling: string; frameGeneration: string };
   restore_game_files: { gameId: string };
@@ -78,6 +80,7 @@ export interface CommandResults {
   get_settings: Settings;
   update_settings: Settings;
   get_data_paths: DataPaths;
+  get_opencode_prompt: string;
   get_applied_settings: AppliedSettings | null;
   apply_game_settings: ApplyResult;
   restore_game_files: RestoreResult;
@@ -138,6 +141,7 @@ export const api = {
   getSettings: () => call('get_settings'),
   updateSettings: (settings: Settings) => call('update_settings', { settings }),
   getDataPaths: () => call('get_data_paths'),
+  getOpencodePrompt: () => call('get_opencode_prompt'),
   getAppliedSettings: (gameId: string) => call('get_applied_settings', { gameId }),
   applyGameSettings: (gameId: string, upscaling: string, frameGeneration: string) =>
     call('apply_game_settings', { gameId, upscaling, frameGeneration }),

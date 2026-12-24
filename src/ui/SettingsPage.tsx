@@ -8,6 +8,7 @@ export function SettingsPage() {
   const [paths, setPaths] = useState<DataPaths | null>(null);
   const [inventory, setInventory] = useState<EngineInventory | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   const fail = (e: unknown) => setError(String(e));
   const scan = () => api.getEngineInventory().then(setInventory).catch(fail);
@@ -22,6 +23,17 @@ export function SettingsPage() {
     if (!settings) return;
     setError(null);
     void api.updateSettings({ ...settings, ...patch }).then(setSettings).catch(fail);
+  };
+
+  const copyPrompt = async () => {
+    setError(null);
+    try {
+      const prompt = await api.getOpencodePrompt();
+      await navigator.clipboard.writeText(prompt);
+      setCopiedPrompt(true);
+    } catch (e) {
+      fail(e);
+    }
   };
 
   return (
@@ -42,6 +54,16 @@ export function SettingsPage() {
             </p>
           </section>
         )}
+
+        <section className="text-sm">
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="font-display text-lg">Prompt OpenCode de Tim</h3>
+            <Button onClick={() => void copyPrompt()}>{copiedPrompt ? 'Prompt copié' : 'Coller le prompt'}</Button>
+          </div>
+          <p className="mb-4 text-xs text-muted">
+            Copie le prompt exact à donner à l’OpenCode de Tim. Il remplit les dossiers persistants <span className="selectable">dll/</span> et <span className="selectable">engines/</span> depuis les sources officielles, sans modifier le code ni les fichiers personnels.
+          </p>
+        </section>
 
         <section className="text-sm">
           <div className="mb-2 flex items-center justify-between">

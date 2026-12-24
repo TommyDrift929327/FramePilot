@@ -1,5 +1,3 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-
 mod apply;
 mod commands;
 mod compatibility;
@@ -94,6 +92,7 @@ pub fn run() {
             commands::get_settings,
             commands::update_settings,
             commands::get_data_paths,
+            commands::get_opencode_prompt,
             commands::get_applied_settings,
             commands::apply_game_settings,
             commands::restore_game_files,
