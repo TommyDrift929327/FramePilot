@@ -1,0 +1,142 @@
+use crate::apply::{apply_settings, restore_game};
+use crate::compatibility::analyze;
+use crate::engine::scan_engines;
+use crate::games::{add_manual_game, cached_games, detect_games, find_game, remove_manual_game};
+use crate::state::{
+    check_interval_secs, set_autostart, state, AppResult, CompatibilityReport, DataPaths, GpuInfo,
+    Settings, UpdateState,
+};
+use tauri::AppHandle;
+use crate::updater::{check_for_updates, install_update, latest_release, show_update_window};
+use tauri::Emitter;
+use tauri_plugin_dialog::DialogExt;
+
+#[tauri::command]
+pub fn get_games(app: AppHandle) -> AppResult<Vec<crate::state::GameInfo>> {
+    cached_games(&app)
+}
+
+#[tauri::command]
+pub fn refresh_games(app: AppHandle) -> AppResult<Vec<crate::state::GameInfo>> {
+    detect_games(&app)
+}
+
+#[tauri::command]
+pub fn add_game_folder(app: AppHandle, path: String) -> AppResult<crate::state::GameInfo> {
+    add_manual_game(&app, &path)
+}
+
+#[tauri::command]
+pub fn remove_game_folder(app: AppHandle, game_id: String) -> AppResult<()> {
+    remove_manual_game(&app, &game_id)
+}
+
+#[tauri::command]
+pub async fn pick_game_folder(app: AppHandle) -> Option<String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().pick_folder(move |path| {
+        let _ = tx.send(path.map(|p| p.to_string()));
+    });
+    rx.await.ok().flatten()
+}
+
+#[tauri::command]
+pub fn get_gpu() -> AppResult<GpuInfo> {
+    crate::gpu::detect_gpu()
+}
+
+#[tauri::command]
+pub fn get_compatibility(app: AppHandle, game_id: String) -> AppResult<CompatibilityReport> {
+    let game = find_game(&app, &game_id)?;
+    let gpu = crate::gpu::detect_gpu()?;
+    let index = scan_engines(&app)?;
+    Ok(analyze(&game, &gpu, &index))
+}
+
+#[tauri::command]
+pub fn get_engine_inventory(app: AppHandle) -> AppResult<crate::state::EngineInventory> {
+    Ok(scan_engines(&app)?.inventory)
+}
+
+#[tauri::command]
+pub fn get_settings(app: AppHandle) -> AppResult<Settings> {
+    state(&app)?.settings()
+}
+
+#[tauri::command]
+pub fn update_settings(app: AppHandle, settings: Settings) -> AppResult<Settings> {
+    let st = state(&app)?;
+    let old = st.settings()?;
+    let mut next = settings;
+    next.github_repo = next.github_repo.trim().trim_matches('/').to_string();
+    next.background_check_secs = check_interval_secs(&next);
+    if old.autostart != next.autostart {
+        set_autostart(&next.autostart)?;
+    }
+    st.save_settings(&next)?;
+    if old.github_repo != next.github_repo || old.background_check_secs != next.background_check_secs {
+        let _ = app.emit(crate::state::EVENT_UPDATE_STATUS, &UpdateState {
+            status: "checking".into(),
+            current_version: env!("CARGO_PKG_VERSION").into(),
+            release: None,
+            message: None,
+            checked_at: Some(crate::state::now_iso()),
+        });
+    }
+    Ok(next)
+}
+
+#[tauri::command]
+pub fn get_data_paths(app: AppHandle) -> AppResult<DataPaths> {
+    Ok(state(&app)?.paths.clone())
+}
+
+#[tauri::command]
+pub fn get_applied_settings(
+    app: AppHandle,
+    game_id: String,
+) -> AppResult<Option<crate::state::AppliedSettings>> {
+    Ok(find_game(&app, &game_id)?.applied)
+}
+
+#[tauri::command]
+pub fn apply_game_settings(
+    app: AppHandle,
+    game_id: String,
+    upscaling: String,
+    frame_generation: String,
+) -> AppResult<crate::state::ApplyResult> {
+    apply_settings(&app, &game_id, upscaling, frame_generation)
+}
+
+#[tauri::command]
+pub fn restore_game_files(app: AppHandle, game_id: String) -> AppResult<crate::state::RestoreResult> {
+    restore_game(&app, &game_id)
+}
+
+#[tauri::command]
+pub async fn get_update_status(app: AppHandle) -> UpdateState {
+    check_for_updates(&app, false).await
+}
+
+#[tauri::command]
+pub async fn check_updates_now(app: AppHandle, force: bool) -> UpdateState {
+    check_for_updates(&app, force).await
+}
+
+#[tauri::command]
+pub fn get_latest_release(app: AppHandle) -> Option<crate::state::ReleaseInfo> {
+    latest_release(&app)
+}
+
+#[tauri::command]
+pub fn open_update_window(app: AppHandle) -> AppResult<()> {
+    show_update_window(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn install_latest_update(app: AppHandle) -> AppResult<String> {
+    install_update(&app).await
+}
+

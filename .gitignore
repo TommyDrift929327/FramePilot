@@ -1,0 +1,12 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+*.key
+*.p12
+*.pfx
+.env
+.env.*
+.DS_Store
+Thumbs.db
+Pour opencode.txt
