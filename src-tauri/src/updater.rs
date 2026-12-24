@@ -264,7 +264,7 @@ pub async fn install_update(app: &AppHandle) -> AppResult<String> {
     }
 
     let endpoint = format!(
-        "https://github.com/{}/releases/latest/download/latest.json",
+        "https://github.com/{}/releases/download/FP-0.1.2/latest.json",
         settings.github_repo.trim_matches('/')
     );
     let url = reqwest::Url::parse(&endpoint)
