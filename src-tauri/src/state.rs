@@ -267,6 +267,8 @@ pub struct State {
     pub paths: DataPaths,
     pub checking: std::sync::atomic::AtomicBool,
     pub next_check_epoch: std::sync::atomic::AtomicU64,
+    /// Last status message emitted, so identical warnings are not spammed.
+    pub last_status_message: std::sync::Mutex<Option<String>>,
     pub update_lock: tokio::sync::Mutex<()>,
 }
 
@@ -286,6 +288,7 @@ impl State {
             paths,
             checking: std::sync::atomic::AtomicBool::new(false),
             next_check_epoch: std::sync::atomic::AtomicU64::new(0),
+            last_status_message: std::sync::Mutex::new(None),
             update_lock: tokio::sync::Mutex::new(()),
         }
     }

@@ -57,17 +57,32 @@ pub async fn check_for_updates(app: &AppHandle, force: bool) -> UpdateState {
 
     let result = fetch_and_evaluate(app, &settings.github_repo, force).await;
     st.checking.store(false, Ordering::SeqCst);
-
-    // Fixed 5-second cadence in every case: no backoff, no user-configurable interval.
-    st.next_check_epoch.store(0, Ordering::Relaxed);
     match result {
         Ok(s) => {
+            // Fixed 5-second cadence in every case: no backoff, no user-configurable interval.
+            st.next_check_epoch.store(0, Ordering::Relaxed);
+            if let Ok(mut last) = st.last_status_message.lock() {
+                *last = None;
+            }
             let _ = app.emit(EVENT_UPDATE_STATUS, &s);
             s
         }
         Err(e) => {
-            emit_status(app, "warning", format!("Vérification silencieuse : {}", e));
-            let s = error_state(&e.to_string());
+            // Emit the same warning only once instead of spamming every cycle.
+            let message = e.to_string();
+            let fresh = st
+                .last_status_message
+                .lock()
+                .map(|mut last| {
+                    let changed = last.as_deref() != Some(message.as_str());
+                    *last = Some(message.clone());
+                    changed
+                })
+                .unwrap_or(true);
+            if fresh {
+                emit_status(app, "warning", format!("Vérification silencieuse : {}", message));
+            }
+            let s = error_state(&message);
             let _ = app.emit(EVENT_UPDATE_STATUS, &s);
             s
         }
@@ -118,6 +133,15 @@ async fn fetch_and_evaluate(
         });
     }
     if status.as_u16() == 403 || status.as_u16() == 429 {
+        // Respect the rate-limit reset: later cycles read the cache instead of hammering GitHub.
+        if let Some(reset) = response
+            .headers()
+            .get("x-ratelimit-reset")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| s.parse::<u64>().ok())
+        {
+            st.next_check_epoch.store(reset.saturating_add(5), Ordering::Relaxed);
+        }
         return Err(AppError(format!("Limite GitHub atteinte (HTTP {})", status)));
     }
     if !status.is_success() {
@@ -263,9 +287,23 @@ pub async fn install_update(app: &AppHandle) -> AppResult<String> {
         return Err(AppError("Aucune mise à jour disponible à installer".into()));
     }
 
+    // Build the endpoint from the detected release tag instead of a hardcoded version,
+    // so every release can install the next one.
+    let tag = release
+        .as_ref()
+        .map(|r| {
+            let t = r.tag.trim();
+            if t.is_empty() {
+                format!("FP-{}", r.version)
+            } else {
+                t.to_string()
+            }
+        })
+        .unwrap_or_else(|| format!("FP-{}", CURRENT_VERSION));
     let endpoint = format!(
-        "https://github.com/{}/releases/download/FP-0.1.2/latest.json",
-        settings.github_repo.trim_matches('/')
+        "https://github.com/{}/releases/download/{}/latest.json",
+        settings.github_repo.trim_matches('/'),
+        tag
     );
     let url = reqwest::Url::parse(&endpoint)
         .map_err(|e| AppError(format!("URL de mise à jour invalide : {}", e)))?;
