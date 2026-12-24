@@ -1,6 +1,7 @@
 use crate::state::{
-    check_interval_secs, emit_status, now_iso, state, AppError, AppResult, ReleaseInfo, UpdateCache,
-    UpdateProgress, UpdateState, EVENT_UPDATE_AVAILABLE, EVENT_UPDATE_PROGRESS, EVENT_UPDATE_STATUS,
+    emit_status, now_iso, state, AppError, AppResult, ReleaseInfo, UpdateCache, UpdateProgress,
+    UpdateState, UPDATE_CHECK_INTERVAL_SECS, EVENT_UPDATE_AVAILABLE, EVENT_UPDATE_PROGRESS,
+    EVENT_UPDATE_STATUS,
 };
 use reqwest::header::{ACCEPT, ETAG, IF_NONE_MATCH, USER_AGENT};
 use semver::Version;
@@ -13,13 +14,10 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub fn start_background_monitor(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
-        let interval_secs = state(&app)
-            .map(|st| check_interval_secs(&st.settings().unwrap_or_default()))
-            .unwrap_or(3600);
-        // Check once at launch, then at most once per hour (unauthenticated GitHub API).
+        // Fixed 5-second check interval, not configurable.
         loop {
             let _ = check_for_updates(&app, false).await;
-            tokio::time::sleep(std::time::Duration::from_secs(interval_secs)).await;
+            tokio::time::sleep(std::time::Duration::from_secs(UPDATE_CHECK_INTERVAL_SECS)).await;
         }
     });
 }
@@ -60,23 +58,14 @@ pub async fn check_for_updates(app: &AppHandle, force: bool) -> UpdateState {
     let result = fetch_and_evaluate(app, &settings.github_repo, force).await;
     st.checking.store(false, Ordering::SeqCst);
 
-    let interval_secs = check_interval_secs(&settings);
+    // Fixed 5-second cadence in every case: no backoff, no user-configurable interval.
+    st.next_check_epoch.store(0, Ordering::Relaxed);
     match result {
         Ok(s) => {
-            let no_release = s.status == "up_to_date"
-                && s.message.as_deref() == Some("Aucune release GitHub publiée");
-            if s.status == "error" || no_release {
-                st.next_check_epoch
-                    .store(epoch_secs() + interval_secs, Ordering::Relaxed);
-            } else {
-                st.next_check_epoch.store(0, Ordering::Relaxed);
-            }
             let _ = app.emit(EVENT_UPDATE_STATUS, &s);
             s
         }
         Err(e) => {
-            st.next_check_epoch
-                .store(epoch_secs() + interval_secs, Ordering::Relaxed);
             emit_status(app, "warning", format!("Vérification silencieuse : {}", e));
             let s = error_state(&e.to_string());
             let _ = app.emit(EVENT_UPDATE_STATUS, &s);

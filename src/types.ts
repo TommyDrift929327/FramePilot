@@ -66,7 +66,6 @@ export interface Settings {
   version: number;
   github_repo: string;
   autostart: boolean;
-  background_check_secs: number;
 }
 
 export interface DataPaths {

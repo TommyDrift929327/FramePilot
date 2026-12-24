@@ -3,8 +3,7 @@ use crate::compatibility::analyze;
 use crate::engine::scan_engines;
 use crate::games::{add_manual_game, cached_games, detect_games, find_game, remove_manual_game};
 use crate::state::{
-    check_interval_secs, set_autostart, state, AppResult, CompatibilityReport, DataPaths, GpuInfo,
-    Settings, UpdateState,
+    set_autostart, state, AppResult, CompatibilityReport, DataPaths, GpuInfo, Settings, UpdateState,
 };
 use tauri::AppHandle;
 use crate::updater::{check_for_updates, install_update, latest_release, show_update_window};
@@ -69,12 +68,11 @@ pub fn update_settings(app: AppHandle, settings: Settings) -> AppResult<Settings
     let old = st.settings()?;
     let mut next = settings;
     next.github_repo = next.github_repo.trim().trim_matches('/').to_string();
-    next.background_check_secs = check_interval_secs(&next);
     if old.autostart != next.autostart {
         set_autostart(&next.autostart)?;
     }
     st.save_settings(&next)?;
-    if old.github_repo != next.github_repo || old.background_check_secs != next.background_check_secs {
+    if old.github_repo != next.github_repo {
         let _ = app.emit(crate::state::EVENT_UPDATE_STATUS, &UpdateState {
             status: "checking".into(),
             current_version: env!("CARGO_PKG_VERSION").into(),

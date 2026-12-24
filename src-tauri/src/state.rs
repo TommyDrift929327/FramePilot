@@ -58,12 +58,14 @@ impl From<tauri_plugin_updater::Error> for AppError {
 
 pub type AppResult<T> = Result<T, AppError>;
 
+/// Fréquence fixe et non configurable des vérifications de mise à jour.
+pub const UPDATE_CHECK_INTERVAL_SECS: u64 = 5;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Settings {
     pub version: u32,
     pub github_repo: String,
     pub autostart: bool,
-    pub background_check_secs: u64,
 }
 
 impl Default for Settings {
@@ -72,7 +74,6 @@ impl Default for Settings {
             version: 1,
             github_repo: DEFAULT_REPO.to_string(),
             autostart: true,
-            background_check_secs: 3600,
         }
     }
 }
@@ -539,7 +540,7 @@ pub fn state(app: &AppHandle) -> AppResult<std::sync::Arc<State>> {
     Ok(app.state::<std::sync::Arc<State>>().inner().clone())
 }
 
-pub fn check_interval_secs(settings: &Settings) -> u64 {
-    // Unauthenticated GitHub API allows ~60 req/h per IP; never check more than once per hour.
-    settings.background_check_secs.clamp(3600, 86400)
+#[allow(dead_code)]
+pub fn check_interval_secs(_settings: &Settings) -> u64 {
+    UPDATE_CHECK_INTERVAL_SECS
 }

@@ -36,20 +36,10 @@ export function SettingsPage() {
               <input type="checkbox" className="size-4 accent-real" checked={settings.autostart} onChange={(e) => save({ autostart: e.target.checked })} />
               Lancer FramePilot au démarrage de Windows
             </label>
-            <label className="flex items-center gap-3">
-              Chercher les mises à jour
-              <select
-                value={settings.background_check_secs}
-                onChange={(e) => save({ background_check_secs: Number(e.target.value) })}
-                className="rounded-md border border-line bg-panel px-2 py-1.5"
-              >
-                <option value={3600}>toutes les heures</option>
-                <option value={21600}>toutes les 6 heures</option>
-                <option value={86400}>une fois par jour</option>
-              </select>
-              <span className="text-xs text-muted">Pris en compte au prochain lancement</span>
-            </label>
-            <p className="text-xs text-muted">Dépôt des mises à jour : {settings.github_repo}</p>
+            <p className="text-xs text-muted">
+              Recherche de mises à jour toutes les 5 secondes (fixe).
+              Dépôt des mises à jour : {settings.github_repo}
+            </p>
           </section>
         )}
 
