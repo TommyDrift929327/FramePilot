@@ -320,23 +320,13 @@ pub fn scan_game_dir(root: &Path) -> GameScan {
         .max_by_key(|(size, _)| *size)
         .map(|(_, rel)| rel);
 
-    let lower: Vec<String> = files.iter().map(|s| s.to_lowercase()).collect();
-    let has = |name: &str| lower.iter().any(|f| f == name);
-    let api = if has("sl.interposer.dll")
-        || has("nvngx_dlss.dll")
-        || has("amd_fidelityfx_dx12.dll")
-        || has("libxess.dll")
-        || has("libxess_dx11.dll")
-        || has("amd_fidelityfx_loader_dx12.dll")
-    {
-        Some("DX12 (déduit des bibliothèques présentes)".to_string())
-    } else if has("amd_fidelityfx_vk.dll") {
-        Some("Vulkan (déduit)".to_string())
-    } else if has("d3d11.dll") {
-        Some("DX11 (déduit)".to_string())
-    } else {
-        None
-    };
+    // Match on file names regardless of folder depth, so bundled DLLs are always seen.
+    let bases: Vec<String> = files
+        .iter()
+        .map(|s| s.rsplit('/').next().unwrap_or(s).to_lowercase())
+        .collect();
+    let has = |name: &str| bases.iter().any(|f| f == name);
+    let api = detect_api(&has);
 
     GameScan {
         detected_files: files,
@@ -344,6 +334,39 @@ pub fn scan_game_dir(root: &Path) -> GameScan {
         api,
         anticheat,
     }
+}
+
+/// Graphics API detection with an explicit certainty level.
+/// "confirmé" = the game ships the rendering DLL itself; "déduit" = inferred from bundled libraries.
+fn detect_api(has: &dyn Fn(&str) -> bool) -> Option<String> {
+    if has("sl.interposer.dll") || has("sl.dlss_g.dll") || has("nvngx_dlss.dll") {
+        return Some(
+            "Streamline/DLSS (confirmé : DLL embarquées dans le jeu) — rendu DX11 ou DX12".into(),
+        );
+    }
+    if has("d3d12.dll") {
+        return Some("DX12 (confirmé : d3d12.dll embarqué dans le jeu)".into());
+    }
+    if has("d3d11.dll") {
+        return Some("DX11 (confirmé : d3d11.dll embarqué dans le jeu)".into());
+    }
+    if has("vulkan-1.dll") || has("amd_fidelityfx_vk.dll") {
+        return Some("Vulkan (confirmé : DLL embarquée dans le jeu)".into());
+    }
+    if has("libxess.dll")
+        || has("libxess_dx11.dll")
+        || has("amd_fidelityfx_dx12.dll")
+        || has("amd_fidelityfx_loader_dx12.dll")
+        || has("amd_fidelityfx_scaler.dll")
+    {
+        return Some(
+            "DX12 (déduit : bibliothèque d'upscaling embarquée, DLL de rendu non embarquée)".into(),
+        );
+    }
+    if has("dxgi.dll") {
+        return Some("DX11 ou DX12 (probable : dxgi.dll seul)".into());
+    }
+    None
 }
 
 fn walk_dir(

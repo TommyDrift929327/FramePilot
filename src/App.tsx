@@ -126,7 +126,13 @@ function MainApp() {
               onAddFolder={() => void addFolder()}
             />
             {game ? (
-              <GamePanel key={game.id} game={game} onGamesChanged={reload} onNotify={notify} />
+              <GamePanel
+                key={game.id}
+                game={game}
+                onGamesChanged={reload}
+                onNotify={notify}
+                onOpenSettings={() => setView('settings')}
+              />
             ) : (
               <div className="grid flex-1 place-items-center p-8 text-sm text-muted">
                 Lance une analyse ou ajoute le dossier d’un jeu.

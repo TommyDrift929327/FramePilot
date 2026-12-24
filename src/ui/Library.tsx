@@ -84,7 +84,11 @@ export function Library({ games, selectedId, scanning, onSelect, onScan, onAddFo
         <Button className="flex-1" disabled={scanning} onClick={onScan}>
           {scanning ? 'Analyse…' : 'Analyser'}
         </Button>
-        <Button className="flex-1" onClick={onAddFolder}>
+        <Button
+          className="flex-1"
+          variant={games.length ? 'secondary' : 'primary'}
+          onClick={onAddFolder}
+        >
           Ajouter un dossier
         </Button>
       </div>

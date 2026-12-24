@@ -38,6 +38,7 @@ export interface OptionStatus {
   available: boolean;
   reason: string;
   missing: string[];
+  fix: string | null;
   engine: string | null;
 }
 
@@ -60,6 +61,7 @@ export interface CompatibilityReport {
   frame_generation: Record<string, OptionStatus>;
   engine_files: EngineInventory;
   warnings: string[];
+  blocker: string | null;
 }
 
 export interface Settings {

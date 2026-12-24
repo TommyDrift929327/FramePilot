@@ -31,6 +31,25 @@ export function Notice({ tone, children }: { tone: 'warn' | 'bad'; children: Rea
   );
 }
 
+/** Actionable card: a problem plus the concrete next step, with optional buttons. */
+export function Solution({
+  title,
+  children,
+  action,
+}: {
+  title: string;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="rounded-xl border border-real/40 bg-real/10 p-4">
+      <p className="font-display text-sm font-semibold text-real">{title}</p>
+      <div className="selectable mt-1 text-sm">{children}</div>
+      {action && <div className="mt-3 flex flex-wrap gap-2">{action}</div>}
+    </div>
+  );
+}
+
 export function formatDate(iso: string | null | undefined): string {
   if (!iso) return 'jamais';
   const date = new Date(iso);

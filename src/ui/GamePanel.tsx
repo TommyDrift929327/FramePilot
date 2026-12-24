@@ -8,12 +8,13 @@ import {
   type OptionStatus,
 } from '../types';
 import { FrameStrip } from './FrameStrip';
-import { Button, Notice } from './kit';
+import { Button, Notice, Solution } from './kit';
 
 interface Props {
   game: GameInfo;
   onGamesChanged: () => Promise<void>;
   onNotify: (message: string, error?: boolean) => void;
+  onOpenSettings: () => void;
 }
 
 const label = (option: string) => (option === 'Disabled' ? 'Désactivé' : option === 'Off' ? 'Aucune' : option);
@@ -49,7 +50,7 @@ function Choices({
               aria-pressed={active}
               aria-disabled={!available}
               onClick={() => {
-                // Locked options stay clickable so the user can read why.
+                // Locked options stay clickable so the user can read why and the fix.
                 if (available) {
                   setInspected(null);
                   onPick(option);
@@ -78,6 +79,7 @@ function Choices({
               {shown.reason}
             </p>
             {shown.missing.length > 0 && <p>Il manque : {shown.missing.join(', ')}</p>}
+            {shown.fix && <p className="mt-1 text-ink">{shown.fix}</p>}
           </>
         )}
       </div>
@@ -85,9 +87,10 @@ function Choices({
   );
 }
 
-export function GamePanel({ game, onGamesChanged, onNotify }: Props) {
+export function GamePanel({ game, onGamesChanged, onNotify, onOpenSettings }: Props) {
   const [report, setReport] = useState<CompatibilityReport | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [applyError, setApplyError] = useState<string | null>(null);
   const [upscaling, setUpscaling] = useState(game.applied?.upscaling ?? 'Disabled');
   const [frameGen, setFrameGen] = useState(game.applied?.frame_generation ?? 'Off');
   const [busy, setBusy] = useState(false);
@@ -118,12 +121,15 @@ export function GamePanel({ game, onGamesChanged, onNotify }: Props) {
     upscaling !== (game.applied?.upscaling ?? 'Disabled') ||
     frameGen !== (game.applied?.frame_generation ?? 'Off');
 
-  const run = async (action: () => Promise<string>) => {
+  const run = async (action: () => Promise<string>): Promise<string | null> => {
     setBusy(true);
     try {
-      onNotify(await action());
+      const ok = await action();
+      onNotify(ok);
+      return null;
     } catch (e) {
       onNotify(String(e), true);
+      return String(e);
     } finally {
       // The backend may have changed files even when it reports an error: always reload.
       await onGamesChanged();
@@ -132,11 +138,13 @@ export function GamePanel({ game, onGamesChanged, onNotify }: Props) {
     }
   };
 
-  const apply = () =>
-    run(async () => {
+  const apply = async () => {
+    setApplyError(null);
+    await run(async () => {
       await api.applyGameSettings(game.id, upscaling, frameGen);
       return `Réglages appliqués à ${game.name}`;
     });
+  };
 
   const restore = () =>
     run(async () => {
@@ -150,6 +158,22 @@ export function GamePanel({ game, onGamesChanged, onNotify }: Props) {
       return `${game.name} retiré de la bibliothèque`;
     });
 
+  const apiChip = game.api
+    ? game.api.includes('confirmé')
+      ? 'border-real/40 bg-real/10 text-real'
+      : 'border-gen/40 bg-gen/10 text-gen'
+    : 'border-line bg-raised text-muted';
+
+  const disabledReason = blocked
+    ? 'Jeu protégé par anti-triche : modification refusée'
+    : !report
+      ? 'Analyse de compatibilité en cours…'
+      : !changed
+        ? 'Aucun changement sélectionné'
+        : upscaling === 'Disabled' && frameGen !== 'Off'
+          ? 'La Frame Generation demande un upscaling (DLSS, FSR ou XeSS)'
+          : null;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-auto px-8 py-6">
@@ -161,8 +185,8 @@ export function GamePanel({ game, onGamesChanged, onNotify }: Props) {
               <span className="rounded-full border border-line bg-raised px-2.5 py-1 text-muted">
                 {game.source}
               </span>
-              <span className="rounded-full border border-line bg-raised px-2.5 py-1 text-muted">
-                {game.api ?? 'API graphique inconnue'}
+              <span className={`rounded-full border px-2.5 py-1 ${apiChip}`}>
+                {game.api ?? 'API graphique non confirmée'}
               </span>
               {report && (
                 <span className="rounded-full border border-real/40 bg-real/10 px-2.5 py-1 text-real">
@@ -171,6 +195,22 @@ export function GamePanel({ game, onGamesChanged, onNotify }: Props) {
               )}
             </div>
           </header>
+
+          {report?.blocker && (
+            <Solution
+              title="Blocage détecté"
+              action={
+                <>
+                  <Button onClick={onOpenSettings}>Ouvrir les Paramètres</Button>
+                  <Button variant="ghost" onClick={() => void analyse()}>
+                    Relancer l’analyse
+                  </Button>
+                </>
+              }
+            >
+              {report.blocker}
+            </Solution>
+          )}
 
           {[...new Set([...game.issues, ...(report?.warnings ?? [])])].map((w) => (
             <Notice key={w} tone={w.includes('nti-triche') ? 'bad' : 'warn'}>
@@ -183,6 +223,22 @@ export function GamePanel({ game, onGamesChanged, onNotify }: Props) {
               <button type="button" className="underline" onClick={() => void analyse()}>
                 Réessayer
               </button>
+            </Notice>
+          )}
+          {applyError && (
+            <Notice tone="bad">
+              Application impossible : {applyError}{' '}
+              <button type="button" className="underline" onClick={() => void apply()}>
+                Réessayer
+              </button>
+              {game.applied && (
+                <>
+                  {' · '}
+                  <button type="button" className="underline" onClick={() => void restore()}>
+                    Restaurer l’original
+                  </button>
+                </>
+              )}
             </Notice>
           )}
 
@@ -220,19 +276,22 @@ export function GamePanel({ game, onGamesChanged, onNotify }: Props) {
       </div>
 
       <footer className="flex items-center gap-3 border-t border-line bg-panel px-8 py-3">
-        <p className="mr-auto flex min-w-0 items-center gap-2 truncate text-sm text-muted">
-          <span
-            className={`size-2 shrink-0 rounded-full ${
-              changed ? 'bg-gen' : game.applied ? 'bg-good' : 'bg-line'
-            }`}
-            aria-hidden="true"
-          />
-          {changed
-            ? `À appliquer : ${label(upscaling)}, frame gen ${label(frameGen).toLowerCase()}`
-            : game.applied
-              ? `Actif via ${game.applied.engine}`
-              : 'Jeu non modifié'}
-        </p>
+        <div className="mr-auto min-w-0">
+          <p className="flex min-w-0 items-center gap-2 truncate text-sm text-muted">
+            <span
+              className={`size-2 shrink-0 rounded-full ${
+                changed ? 'bg-gen' : game.applied ? 'bg-good' : 'bg-line'
+              }`}
+              aria-hidden="true"
+            />
+            {changed
+              ? `À appliquer : ${label(upscaling)}, frame gen ${label(frameGen).toLowerCase()}`
+              : game.applied
+                ? `Actif via ${game.applied.engine}`
+                : 'Jeu non modifié'}
+          </p>
+          {disabledReason && <p className="truncate text-xs text-muted">{disabledReason}</p>}
+        </div>
         {game.source === 'Manual' && !game.applied && (
           <Button variant="ghost" disabled={busy} onClick={() => void removeFolder()}>
             Retirer

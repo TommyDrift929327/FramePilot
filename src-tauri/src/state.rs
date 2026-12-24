@@ -157,6 +157,8 @@ pub struct OptionStatus {
     pub available: bool,
     pub reason: String,
     pub missing: Vec<String>,
+    /// Concrete next step the user can take when this option is unavailable.
+    pub fix: Option<String>,
     pub engine: Option<String>,
 }
 
@@ -182,6 +184,8 @@ pub struct CompatibilityReport {
     pub frame_generation: BTreeMap<String, OptionStatus>,
     pub engine_files: EngineInventory,
     pub warnings: Vec<String>,
+    /// Single global blocker (anti-cheat, no engine, unknown GPU) with its solution.
+    pub blocker: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
