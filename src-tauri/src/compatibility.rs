@@ -11,7 +11,8 @@ const UPSCALER_INPUTS: &[&str] = &[
     "sl.interposer.dll",
 ];
 
-const DLSSG_EVIDENCE: &[&str] = &["nvngx_dlssg.dll", "sl.interposer.dll", "sl.dlss_g.dll"];
+/// Native DLSS-FG evidence. `sl.interposer.dll` alone only proves Streamline, not DLSSG.
+const DLSSG_EVIDENCE: &[&str] = &["nvngx_dlssg.dll", "sl.dlss_g.dll"];
 
 const FSR_BACKENDS: &[&str] = &[
     "amd_fidelityfx_dx12.dll",
@@ -69,6 +70,28 @@ pub fn analyze(game: &GameInfo, gpu: &GpuInfo, index: &DllIndex) -> Compatibilit
     let has_input = UPSCALER_INPUTS.iter().any(|f| game_files.contains(*f));
     let has_dlssg_game = DLSSG_EVIDENCE.iter().any(|f| game_files.contains(*f));
     let has_fsrfg_game = game_files.contains("amd_fidelityfx_framegeneration_dx12.dll");
+    let ue5 = game.is_unreal_engine;
+    // OptiScaler docs: in-game XeSS on Unreal Engine provides no depth, so it is not
+    // a valid input for Frame Generation / OptiFG.
+    let has_ue_valid_fg_input = !ue5
+        || game_files.contains("nvngx_dlss.dll")
+        || game_files.contains("amd_fidelityfx_dx12.dll")
+        || game_files.contains("amd_fidelityfx_loader_dx12.dll")
+        || game_files.contains("sl.interposer.dll");
+    // Arturs needs nvngx_dlssg.dll and dlss-enabler-headless.dll from the same package.
+    let arturs_coherent = match (
+        index.path("dlss-enabler-headless.dll"),
+        index.path("nvngx_dlssg.dll"),
+    ) {
+        (Some(a), Some(d)) => a.parent() == d.parent(),
+        _ => false,
+    };
+    if ue5 {
+        warnings.push(
+            "Jeu Unreal Engine détecté : les réglages Engine.ini (motion vectors, DX12 natif, DLSS-G) sont appliqués automatiquement et sauvegardés. Le FG expérimental (OptiFG) reste sensible au titre : vérifie l'overlay OptiScaler (touche Insert) au premier lancement."
+                .into(),
+        );
+    }
     let no_input_fix: String =
         "Solution : ce jeu n'embarque aucune DLL d'upscaling native, rien n'est injectable. Choisis « Désactivé », ou vérifie un autre jeu.".into();
 
@@ -224,19 +247,25 @@ pub fn analyze(game: &GameInfo, gpu: &GpuInfo, index: &DllIndex) -> Compatibilit
                 vec!["engines/OptiScaler/OptiScaler.dll".into()],
                 Some(format!("Solution : installe OptiScaler. {}", ENGINE_FIX)),
             )
-        } else if !has_input {
+        } else if !has_input || !has_ue_valid_fg_input {
             unavailable(
-                "Aucune API d'upscaling native détectée dans le jeu : OptiScaler ne peut pas injecter la génération de frames.",
-                vec!["nvngx_dlss.dll ou amd_fidelityfx_dx12.dll ou libxess.dll dans le jeu".into()],
+                if ue5 {
+                    "Sur Unreal Engine, l'entrée XeSS du jeu ne fournit pas la profondeur : la Frame Generation ne peut pas être injectée depuis une entrée XeSS."
+                } else {
+                    "Aucune API d'upscaling native détectée dans le jeu : OptiScaler ne peut pas injecter la génération de frames."
+                },
+                vec!["nvngx_dlss.dll ou amd_fidelityfx_dx12.dll dans le jeu".into()],
                 Some(no_input_fix.clone()),
             )
         } else {
             let arturs_ok = has_dlssg_game
                 && index.has("dlss-enabler-headless.dll")
+                && arturs_coherent
                 && (index.has("nvngx_dlssg.dll") || game_files.contains("nvngx_dlssg.dll"));
             let xefg_ok = mult <= 4
                 && index.has("libxess_fg.dll")
-                && index.has("libxell.dll");
+                && index.has("libxell.dll")
+                && (has_dlssg_game || has_fsrfg_game || index.has("amd_fidelityfx_framegeneration_dx12.dll"));
             let fsrfg_ok = mult == 2
                 && (has_fsrfg_game || index.has("amd_fidelityfx_framegeneration_dx12.dll"))
                 && (index.has("amd_fidelityfx_dx12.dll")
@@ -250,24 +279,27 @@ pub fn analyze(game: &GameInfo, gpu: &GpuInfo, index: &DllIndex) -> Compatibilit
             if arturs_ok {
                 available(
                     format!(
-                        "Frame Generation x{} via OptiScaler + DLSS Enabler headless (FGInput=nvngxfg, FGOutput=dlssg, FGNvngxReplacement=Arturs).",
-                        mult
+                        "Frame Generation x{} via OptiScaler + DLSS Enabler headless (FGInput=nvngxfg, FGOutput=auto, FGNvngxReplacement=Arturs, [DLSSG] InterpolationCount={}).",
+                        mult, mult - 1
                     ),
                     Some(ENGINE_OPTISCALER.into()),
                 )
             } else if xefg_ok {
                 available(
-                    format!("Frame Generation x{} via XeFG (libxess_fg.dll + libxell.dll).", mult),
+                    format!(
+                        "Frame Generation x{} via XeFG (FGInput=xefg, FGOutput=xefg, bordeless forcé, HUDFix activé).",
+                        mult
+                    ),
                     Some(ENGINE_OPTISCALER.into()),
                 )
             } else if fsrfg_ok {
                 available(
-                    "Frame Generation x2 via FSR-FG (amd_fidelityfx_framegeneration_dx12.dll).".into(),
+                    "Frame Generation x2 via OptiFG + FSR-FG (FGInput=upscaler, FGOutput=fsrfg, HUDFix activé).".into(),
                     Some(ENGINE_OPTISCALER.into()),
                 )
             } else if nukems_ok {
                 available(
-                    "Frame Generation x2 via dlssg-to-fsr3 (Nukem's, sur DLSSG natif).".into(),
+                    "Frame Generation x2 via dlssg-to-fsr3 (Nukem's, DLSSG natif requis dans le jeu).".into(),
                     Some(ENGINE_OPTISCALER.into()),
                 )
             } else {
@@ -279,10 +311,13 @@ pub fn analyze(game: &GameInfo, gpu: &GpuInfo, index: &DllIndex) -> Compatibilit
                 if !index.has("dlss-enabler-headless.dll") {
                     missing.push("dlss-enabler-headless.dll dans dll/FrameGeneration/".into());
                 }
+                if !arturs_coherent {
+                    missing.push("dlss-enabler-headless.dll et nvngx_dlssg.dll doivent provenir du même dossier (versions cohérentes)".into());
+                }
                 if !index.has("nvngx_dlssg.dll") && !game_files.contains("nvngx_dlssg.dll") {
                     missing.push("nvngx_dlssg.dll dans dll/FrameGeneration/".into());
                 }
-                if mult <= 4 && !index.has("libxess_fg.dll") {
+                if mult <= 4 && (!index.has("libxess_fg.dll") || !index.has("libxell.dll")) {
                     missing.push("libxess_fg.dll + libxell.dll dans dll/FrameGeneration/".into());
                 }
                 if mult == 2 && !index.has("amd_fidelityfx_framegeneration_dx12.dll") && !has_fsrfg_game {

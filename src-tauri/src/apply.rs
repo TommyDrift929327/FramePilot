@@ -95,42 +95,31 @@ pub fn apply_settings(
         .or_else(|| preferred_engine(&index))
         .ok_or_else(|| AppError("Aucun moteur utilisable trouvé dans engines/".into()))?;
 
-    let plan = build_plan(&root, &index, &engine_name, &upscaling, &frame_generation, &report)?;
+    let (plan, ue5_ini) =
+        build_plan(&game, &index, &engine_name, &upscaling, &frame_generation, &report)?;
     let mut changes: Vec<FileChange> = Vec::new();
     let backup_dir = st.backup_dir(&game.id);
     fs::create_dir_all(&backup_dir)?;
 
-    for (rel, bytes) in &plan {
-        let dest = root.join(rel);
-        let hash = sha256_hex(bytes);
-        let original = if dest.is_file() {
-            let orig_bytes = fs::read(&dest)?;
-            let orig_hash = sha256_hex(&orig_bytes);
-            let backup_path = backup_dir.join(safe_id_path(rel));
-            if let Some(parent) = backup_path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::write(&backup_path, &orig_bytes)?;
-            Some((orig_hash, backup_path))
-        } else {
-            None
-        };
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        if let Err(err) = fs::write(&dest, bytes) {
+    for (rel, bytes, absolute) in &plan {
+        if let Err(err) = write_tracked(&root, &backup_dir, rel, bytes, absolute.as_deref(), &mut changes) {
             let _ = restore_changes(&root, &changes);
-            return Err(AppError(format!("Écriture impossible ({}): {}", rel, err)));
+            return Err(err);
         }
-        changes.push(FileChange {
-            relative_path: rel.clone(),
-            action: if original.is_some() { "replaced" } else { "added" }.into(),
-            sha256: hash,
-            original_sha256: original.as_ref().map(|(h, _)| h.clone()),
-            backup_path: original
-                .as_ref()
-                .map(|(_, p)| p.to_string_lossy().into_owned()),
-        });
+    }
+    if let Some((ini_path, ini_bytes)) = ue5_ini {
+        let label = format!("UE5/Engine.ini ({})", ini_path.display());
+        if let Err(err) = write_tracked(
+            &root,
+            &backup_dir,
+            &label,
+            &ini_bytes,
+            Some(ini_path.as_path()),
+            &mut changes,
+        ) {
+            let _ = restore_changes(&root, &changes);
+            return Err(err);
+        }
     }
 
     let manifest = ApplyManifest {
@@ -199,7 +188,11 @@ fn restore_internal(backup_dir: &Path, manifest_path: &Path) -> AppResult<Option
 fn restore_changes(root: &Path, files: &[FileChange]) -> AppResult<Vec<String>> {
     let mut restored = Vec::new();
     for change in files.iter().rev() {
-        let dest = root.join(&change.relative_path);
+        let dest = change
+            .absolute_path
+            .as_ref()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| root.join(&change.relative_path));
         match change.action.as_str() {
             "added" => {
                 if dest.is_file() {
@@ -247,26 +240,65 @@ fn restore_changes(root: &Path, files: &[FileChange]) -> AppResult<Vec<String>> 
     Ok(restored)
 }
 
-type FilePlan = Vec<(String, Vec<u8>)>;
+/// Writes one file, always backing up the original first, and records it in the manifest.
+fn write_tracked(
+    root: &Path,
+    backup_dir: &Path,
+    label: &str,
+    bytes: &[u8],
+    absolute: Option<&Path>,
+    changes: &mut Vec<FileChange>,
+) -> AppResult<()> {
+    let dest = absolute.map(Path::to_path_buf).unwrap_or_else(|| root.join(label));
+    let hash = sha256_hex(bytes);
+    let original = if dest.is_file() {
+        let orig_bytes = fs::read(&dest)?;
+        let orig_hash = sha256_hex(&orig_bytes);
+        let backup_path = backup_dir.join(safe_id_path(label));
+        if let Some(parent) = backup_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&backup_path, &orig_bytes)?;
+        Some((orig_hash, backup_path))
+    } else {
+        None
+    };
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&dest, bytes).map_err(|err| AppError(format!("Écriture impossible ({}): {}", label, err)))?;
+    changes.push(FileChange {
+        relative_path: label.to_string(),
+        action: if original.is_some() { "replaced" } else { "added" }.into(),
+        sha256: hash,
+        original_sha256: original.as_ref().map(|(h, _)| h.clone()),
+        backup_path: original.as_ref().map(|(_, p)| p.to_string_lossy().into_owned()),
+        absolute_path: absolute.map(|p| p.to_string_lossy().into_owned()),
+    });
+    Ok(())
+}
+
+type FilePlan = Vec<(String, Vec<u8>, Option<PathBuf>)>;
 
 fn build_plan(
-    root: &Path,
+    game: &crate::state::GameInfo,
     index: &DllIndex,
     engine: &str,
     upscaling: &str,
     fg: &str,
     report: &CompatibilityReport,
-) -> AppResult<FilePlan> {
+) -> AppResult<(FilePlan, Option<(PathBuf, Vec<u8>)>)> {
+    let root = PathBuf::from(&game.path);
     let mut plan: BTreeMap<String, Vec<u8>> = BTreeMap::new();
 
-    let game_scan = scan_game_dir(root);
+    let game_scan = scan_game_dir(&root);
     let game_names: std::collections::BTreeSet<String> = game_scan
         .detected_files
         .iter()
         .map(|f| f.rsplit('/').next().unwrap_or(f).to_lowercase())
         .collect();
 
-    let proxy_name = choose_proxy(root, engine)?;
+    let proxy_name = choose_proxy(&root, engine, game.is_unreal_engine)?;
     let engine_source = match engine {
         ENGINE_OPTISCALER => index
             .path("optiscaler.dll")
@@ -326,6 +358,7 @@ fn build_plan(
     let mut fg_output = "nofg";
     let mut fg_replacement = "None";
     let mut interpolation_section: Option<(&str, u8)> = None;
+    let mut optifg_hudfix = false;
 
     if let Some(n) = mult {
         if engine != ENGINE_OPTISCALER {
@@ -369,8 +402,10 @@ fn build_plan(
                 .unwrap_or(false);
 
         if arturs_ok {
+            // OptiScaler 0.9: Arturs with FGInput=nvngxfg uses FGOutput=auto (dlssg output
+            // requires Streamline DLLs under OptiScaler/streamline, which we do not ship).
             fg_input = "nvngxfg";
-            fg_output = "dlssg";
+            fg_output = "auto";
             fg_replacement = "Arturs";
             interpolation_section = Some(("DLSSG", n - 1));
             add_from_index(
@@ -384,6 +419,7 @@ fn build_plan(
             fg_output = "xefg";
             fg_replacement = "None";
             interpolation_section = Some(("XeFG", n - 1));
+            optifg_hudfix = true;
             add_from_index(
                 &mut plan,
                 &["libxess_fg.dll", "libxell.dll", "libxess.dll"],
@@ -391,9 +427,11 @@ fn build_plan(
                 &game_names,
             )?;
         } else if fsrfg_ok {
+            // OptiFG requires HUDFix for FSR-FG (HUD ghosting otherwise), Limit 1 on UE.
             fg_input = "upscaler";
             fg_output = "fsrfg";
-            fg_replacement = "FFX";
+            fg_replacement = "None";
+            optifg_hudfix = true;
             add_from_index(
                 &mut plan,
                 &["amd_fidelityfx_framegeneration_dx12.dll"],
@@ -410,6 +448,7 @@ fn build_plan(
             fg_input = "dlssg";
             fg_output = "dlssg";
             fg_replacement = "Nukems";
+            interpolation_section = Some(("DLSSG", 1));
             add_from_index(
                 &mut plan,
                 &["dlssg_to_fsr3_amd_is_better.dll"],
@@ -442,15 +481,39 @@ fn build_plan(
         fg_output,
         fg_replacement,
         interpolation_section,
+        optifg_hudfix,
+        game.is_unreal_engine,
         index,
     );
     plan.insert(ini_name.to_string(), ini.into_bytes());
 
-    Ok(plan.into_iter().collect())
+    // Documented Unreal Engine hotfixes for crashes / inactive FG. Only written when a
+    // per-game Engine.ini is found; still backed up and reverted by the manifest.
+    let ue5_ini = if game.is_unreal_engine && mult.is_some() {
+        crate::games::unreal_engine_ini_path(&root, &game.name).map(|ini_path| {
+            let current = fs::read_to_string(&ini_path).unwrap_or_default();
+            let updated = patch_engine_ini(&current, fg_input);
+            (ini_path, updated.into_bytes())
+        })
+    } else {
+        None
+    };
+
+    let files: FilePlan = plan
+        .into_iter()
+        .map(|(rel, bytes)| (rel, bytes, None))
+        .collect();
+    Ok((files, ue5_ini))
 }
 
-fn choose_proxy(root: &Path, engine: &str) -> AppResult<String> {
-    let candidates: &[&str] = if engine == ENGINE_OPTISCALER {
+fn choose_proxy(root: &Path, engine: &str, is_ue5: bool) -> AppResult<String> {
+    // On UE5, prefer version.dll/winmm.dll over dxgi.dll to avoid DXGI/Streamline hook conflicts.
+    let candidates: &[&str] = if engine == ENGINE_OPTISCALER && is_ue5 {
+        &[
+            "version.dll", "winmm.dll", "dxgi.dll", "d3d12.dll", "dbghelp.dll", "wininet.dll",
+            "winhttp.dll",
+        ]
+    } else if engine == ENGINE_OPTISCALER {
         PROXY_NAMES
     } else {
         &["dxgi.dll", "version.dll", "winmm.dll"]
@@ -475,6 +538,8 @@ fn generate_ini(
     fg_output: &str,
     fg_replacement: &str,
     interpolation: Option<(&str, u8)>,
+    optifg_hudfix: bool,
+    is_ue5: bool,
     index: &DllIndex,
 ) -> String {
     let mut changes: Vec<(&str, &str, String)> = Vec::new();
@@ -510,9 +575,50 @@ fn generate_ini(
         if let Some((section, count)) = interpolation {
             changes.push((section, "InterpolationCount", count.to_string()));
         }
+        if optifg_hudfix {
+            changes.push(("[OptiFG]", "HUDFix", "true".into()));
+            if is_ue5 {
+                changes.push(("[OptiFG]", "HUDLimit", "1".into()));
+            }
+            // Async FSR-FG is crash-prone on UE5.
+            changes.push(("[FSRFG]", "AllowAsync", "false".into()));
+        }
+        if fg_input == "xefg" || fg_output == "xefg" {
+            // XeFG requires borderless; exclusive fullscreen breaks it.
+            changes.push(("[XeFG]", "ForceBorderless", "true".into()));
+        }
     }
 
     patch_ini(template, &changes)
+}
+
+/// Documented UE5 Engine.ini fixes (OptiScaler Wiki: Unreal Engine Tweaks).
+/// Only the hotfixes matching the selected FG input are written; all other settings stay intact.
+fn patch_engine_ini(content: &str, fg_input: &str) -> String {
+    let mut changes: Vec<(&str, &str, String)> = Vec::new();
+    let section = "SystemSettings";
+
+    // Disable dilated motion vectors for OptiFG / XeFG with DLSS inputs and Streamline.
+    if fg_input == "upscaler" || fg_input == "xefg" || fg_input == "nvngxfg" || fg_input == "dlssg" {
+        changes.push((section, "r.NGX.DLSS.DilateMotionVectors", "0".into()));
+        changes.push((section, "r.Streamline.DilateMotionVectors", "0".into()));
+    }
+    // FSR2/FSR3 native DX12 prevents crashes on UE5.
+    changes.push((section, "r.FidelityFX.FSR2.UseNativeDX12", "1".into()));
+    changes.push((section, "r.FidelityFX.FSR3.UseNativeDX12", "1".into()));
+    changes.push((section, "r.FidelityFX.FSR3.UseRHI", "0".into()));
+    // Force FSR-FG / DLSSG availability when using FG paths that need them.
+    if fg_input == "upscaler" || fg_input == "nvngxfg" || fg_input == "dlssg" {
+        changes.push((section, "r.FidelityFX.FI.Enabled", "1".into()));
+        changes.push((section, "r.ngx.dlss.enable", "1".into()));
+        changes.push((section, "r.Streamline.InitializePlugin", "1".into()));
+        changes.push((section, "r.Streamline.DLSSG.Enable", "1".into()));
+    }
+    // Upscaler plugin enabled (TSR).
+    changes.push((section, "r.AntiAliasingMethod", "4".into()));
+    changes.push((section, "r.TemporalAA.Upscaler", "1".into()));
+
+    patch_ini(content, &changes)
 }
 
 fn patch_ini(content: &str, changes: &[(&str, &str, String)]) -> String {
@@ -646,6 +752,7 @@ mod tests {
                 sha256: sha256_hex(b"PROXY"),
                 original_sha256: Some(orig_hash),
                 backup_path: Some(dir.join("backup_dxgi.dll").to_string_lossy().into_owned()),
+                absolute_path: None,
             },
             FileChange {
                 relative_path: "OptiScaler.ini".into(),
@@ -653,6 +760,7 @@ mod tests {
                 sha256: added_hash,
                 original_sha256: None,
                 backup_path: None,
+                absolute_path: None,
             },
         ];
         fs::write(dir.join("backup_dxgi.dll"), b"ORIGINAL").unwrap();
@@ -663,6 +771,40 @@ mod tests {
         assert_eq!(restored.len(), 2);
         assert_eq!(fs::read(&original).unwrap(), b"ORIGINAL");
         assert!(!added.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ue5_engine_ini_hotfixes_are_idempotent() {
+        let base = "[SystemSettings]\r\nr.Shadow.Virtual.Enable=1\r\n";
+        let once = patch_engine_ini(base, "upscaler");
+        let twice = patch_engine_ini(&once, "upscaler");
+        assert_eq!(once, twice);
+        assert!(once.contains("r.NGX.DLSS.DilateMotionVectors=0"));
+        assert!(once.contains("r.FidelityFX.FSR2.UseNativeDX12=1"));
+        assert!(once.contains("r.FidelityFX.FI.Enabled=1"));
+        assert!(once.contains("r.Shadow.Virtual.Enable=1"));
+    }
+
+    #[test]
+    fn restore_changes_honors_absolute_path() {
+        let dir = std::env::temp_dir().join(format!("framepilot_abs_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let outside = dir.join("Engine.ini");
+        fs::write(&outside, b"MODIFIED").unwrap();
+        let changes = vec![FileChange {
+            relative_path: "UE5/Engine.ini".into(),
+            action: "replaced".into(),
+            sha256: sha256_hex(b"MODIFIED"),
+            original_sha256: Some(sha256_hex(b"ORIGINAL")),
+            backup_path: Some(dir.join("backup_engine.ini").to_string_lossy().into_owned()),
+            absolute_path: Some(outside.to_string_lossy().into_owned()),
+        }];
+        fs::write(dir.join("backup_engine.ini"), b"ORIGINAL").unwrap();
+        let restored = restore_changes(&dir, &changes).unwrap();
+        assert_eq!(restored.len(), 1);
+        assert_eq!(fs::read(&outside).unwrap(), b"ORIGINAL");
         let _ = fs::remove_dir_all(&dir);
     }
 }

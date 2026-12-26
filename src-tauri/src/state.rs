@@ -141,6 +141,8 @@ pub struct GameInfo {
     pub proxy_dll: Option<String>,
     pub applied: Option<AppliedSettings>,
     pub issues: Vec<String>,
+    #[serde(default)]
+    pub is_unreal_engine: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -195,6 +197,9 @@ pub struct FileChange {
     pub sha256: String,
     pub original_sha256: Option<String>,
     pub backup_path: Option<String>,
+    /// Absolute target when the file lives outside the game folder (e.g. UE5 Engine.ini).
+    #[serde(default)]
+    pub absolute_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

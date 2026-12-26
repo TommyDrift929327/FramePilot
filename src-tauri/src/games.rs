@@ -223,6 +223,7 @@ fn build_game_info(path: PathBuf, name: String, source: GameSource, st: &State) 
         }
     }
 
+    let is_ue5 = is_unreal_engine(&path, &name);
     GameInfo {
         id,
         name,
@@ -234,7 +235,50 @@ fn build_game_info(path: PathBuf, name: String, source: GameSource, st: &State) 
         proxy_dll,
         applied,
         issues,
+        is_unreal_engine: is_ue5,
     }
+}
+
+/// Unreal Engine games need Engine.ini hotfixes (motion vectors, FSR native DX12, DLSSG enable)
+/// and must not use in-game XeSS as a Frame Generation input (no depth provided by UE's plugin).
+pub fn is_unreal_engine(root: &Path, name: &str) -> bool {
+    if root.join("Engine").join("Binaries").join("Win64").is_dir()
+        || root.join("Binaries").join("Win64").is_dir()
+        || root.join("Engine").join("Config").join("BaseEngine.ini").is_file()
+    {
+        return true;
+    }
+    unreal_engine_ini_path(root, name).is_some()
+}
+
+/// Locate the UE5 per-game Engine.ini under %LOCALAPPDATA%/<game>/Saved/Config/...
+pub fn unreal_engine_ini_path(root: &Path, name: &str) -> Option<PathBuf> {
+    let local = crate::state::persistent_root()
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()));
+    let leaf = root
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or(name)
+        .to_string();
+    let mut candidates = vec![leaf.clone(), name.to_string()];
+    if let Some(pos) = leaf.find('_') {
+        candidates.push(leaf[..pos].to_string());
+    }
+    candidates.dedup();
+    for folder in candidates {
+        if folder.is_empty() {
+            continue;
+        }
+        for sub in ["Windows", "WindowsNoEditor", "Win64", "WindowsEditor"] {
+            let path = local.join(&folder).join("Saved").join("Config").join(sub).join("Engine.ini");
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+    }
+    None
 }
 
 pub fn enrich_game_for_refresh(game: GameInfo) -> GameInfo {
@@ -251,6 +295,7 @@ fn enrich_game(mut game: GameInfo, st: &State) -> GameInfo {
     game.executable = scanned.executable;
     game.detected_files = scanned.detected_files;
     game.api = scanned.api;
+    game.is_unreal_engine = is_unreal_engine(&path, &game.name);
     let manifest = st.read_manifest(&game.id);
     if let Some(m) = &manifest {
         if normalize_path(Path::new(&m.game_path)) == normalize_path(&path) {

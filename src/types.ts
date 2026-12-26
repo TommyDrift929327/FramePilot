@@ -32,6 +32,7 @@ export interface GameInfo {
   proxy_dll: string | null;
   applied: AppliedSettings | null;
   issues: string[];
+  is_unreal_engine: boolean;
 }
 
 export interface OptionStatus {
@@ -87,6 +88,7 @@ export interface FileChange {
   sha256: string;
   original_sha256: string | null;
   backup_path: string | null;
+  absolute_path?: string | null;
 }
 
 export interface ApplyManifest {
