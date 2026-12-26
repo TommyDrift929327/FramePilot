@@ -96,7 +96,11 @@ async fn fetch_and_evaluate(
 ) -> AppResult<UpdateState> {
     let st = state(app)?;
     let mut cache = st.update_cache().unwrap_or_default();
-    let url = format!("https://api.github.com/repos/{}/releases/latest", repo.trim_matches('/'));
+    // Use the release asset, not api.github.com: the REST API is capped at 60 req/h
+    // unauthenticated, which breaks the fixed 5-second check with HTTP 403. Release
+    // assets support ETag/304 without that limit and carry the exact release notes.
+    let repo = repo.trim_matches('/');
+    let url = format!("https://github.com/{}/releases/latest/download/latest.json", repo);
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(6))
         .build()?;
@@ -104,7 +108,7 @@ async fn fetch_and_evaluate(
     let mut request = client
         .get(&url)
         .header(USER_AGENT, format!("FramePilot/{}", CURRENT_VERSION))
-        .header(ACCEPT, "application/vnd.github+json");
+        .header(ACCEPT, "application/json");
     if !force {
         if let Some(etag) = &cache.etag {
             request = request.header(IF_NONE_MATCH, etag.clone());
@@ -123,6 +127,7 @@ async fn fetch_and_evaluate(
     if status.as_u16() == 404 {
         cache.last_status = "no_release".into();
         cache.release = None;
+        cache.etag = None;
         st.save_update_cache(&cache)?;
         return Ok(UpdateState {
             status: "up_to_date".into(),
@@ -151,27 +156,20 @@ async fn fetch_and_evaluate(
     if let Some(etag) = response.headers().get(ETAG).and_then(|v| v.to_str().ok()) {
         cache.etag = Some(etag.to_string());
     }
-    let body: serde_json::Value = response.json().await?;
+    let raw = response.bytes().await?;
+    // Strip an optional UTF-8 BOM so a cached asset never breaks JSON decoding.
+    let raw = raw.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(&raw);
+    let body: serde_json::Value = serde_json::from_slice(raw)?;
+    let version = body.get("version").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let tag = format!("FP-{}", version);
     let release = ReleaseInfo {
-        tag: body.get("tag_name").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-        name: body
-            .get("name")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| {
-                body.get("tag_name")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("Release")
-                    .to_string()
-            }),
-        body: body.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-        url: body.get("html_url").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-        version: parse_version(
-            body.get("tag_name").and_then(|v| v.as_str()).unwrap_or(""),
-            body.get("name").and_then(|v| v.as_str()).unwrap_or(""),
-        )
-        .unwrap_or_default(),
-        published_at: body.get("published_at").and_then(|v| v.as_str()).map(|s| s.to_string()),
+        tag: tag.clone(),
+        name: format!("FramePilot {}", version),
+        // `notes` is the exact description written by Tim on the GitHub release.
+        body: body.get("notes").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+        url: format!("https://github.com/{}/releases/tag/{}", repo, tag),
+        version,
+        published_at: body.get("pub_date").and_then(|v| v.as_str()).map(|s| s.to_string()),
     };
     cache.release = Some(release.clone());
     cache.last_status = "fetched".into();
@@ -209,7 +207,8 @@ fn evaluate_release(
         }
     } else {
         cache.last_status = "up_to_date".into();
-        cache.release = None;
+        // Keep the last known release: on a 304 response `fresh` is None and we still
+        // need its version to re-evaluate after an app update.
         let _ = state(app).and_then(|st| st.save_update_cache(cache));
         UpdateState {
             status: "up_to_date".into(),
@@ -287,23 +286,11 @@ pub async fn install_update(app: &AppHandle) -> AppResult<String> {
         return Err(AppError("Aucune mise à jour disponible à installer".into()));
     }
 
-    // Build the endpoint from the detected release tag instead of a hardcoded version,
-    // so every release can install the next one.
-    let tag = release
-        .as_ref()
-        .map(|r| {
-            let t = r.tag.trim();
-            if t.is_empty() {
-                format!("FP-{}", r.version)
-            } else {
-                t.to_string()
-            }
-        })
-        .unwrap_or_else(|| format!("FP-{}", CURRENT_VERSION));
+    // Always install from the latest release asset (same BOM-free manifest used by the
+    // 5-second check), never a hardcoded tag, so auto-update works across all versions.
     let endpoint = format!(
-        "https://github.com/{}/releases/download/{}/latest.json",
-        settings.github_repo.trim_matches('/'),
-        tag
+        "https://github.com/{}/releases/latest/download/latest.json",
+        settings.github_repo.trim_matches('/')
     );
     let url = reqwest::Url::parse(&endpoint)
         .map_err(|e| AppError(format!("URL de mise à jour invalide : {}", e)))?;
@@ -400,13 +387,6 @@ fn error_state(message: &str) -> UpdateState {
         message: Some(message.to_string()),
         checked_at: Some(now_iso()),
     }
-}
-
-fn parse_version(tag: &str, name: &str) -> Option<String> {
-    let re = regex::Regex::new(r"(\d+)\.(\d+)\.(\d+)").ok()?;
-    re.captures(tag)
-        .or_else(|| re.captures(name))
-        .map(|c| format!("{}.{}.{}", &c[1], &c[2], &c[3]))
 }
 
 fn epoch_secs() -> u64 {
